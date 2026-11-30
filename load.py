@@ -1,220 +1,163 @@
-"""
-load.py - Part 2 of "My Daily Steps" (DCP 2026, Human Made Data).
-
-What this file does, in order:
-  1. Reads data/steps.csv one row at a time.
-  2. Checks and cleans every row. Bad values print a warning; the program
-     never crashes on bad data.
-  3. Creates a SQLite database (steps.db) with a table called "steps".
-     The table is deleted and rebuilt every run, so rows are never duplicated.
-  4. Inserts the rows that passed the checks.
-  5. Runs SQL queries that help answer my three questions and prints them.
-
-Run it from the terminal:
-    python load.py                      (uses data/steps.csv)
-    python load.py data/test_bad.csv    (any other CSV file)
-"""
-
-from __future__ import annotations
+# load.py - Part 2: load my step data from the CSV into a SQLite database
+#
+# What it does:
+#   1. Reads data/steps.csv
+#   2. Checks every row. Bad values print a warning - the program never crashes.
+#   3. Rebuilds the "steps" table in steps.db (so rows are never added twice)
+#   4. Inserts the good rows
+#   5. Runs some SQL queries and prints the answers
+#
+# Run it with:
+#     python load.py                      (uses data/steps.csv)
+#     python load.py data/test_bad.csv    (test it on a file of bad rows)
 
 import csv
 import sqlite3
 import sys
 from datetime import date, datetime
 
-# ---------------------------------------------------------------------------
-# Settings and allowed values (kept in one place so they are easy to change)
-# ---------------------------------------------------------------------------
 CSV_PATH = "data/steps.csv"
 DB_PATH = "steps.db"
 
 COLUMNS = ["date", "time_recorded", "steps", "college_day",
            "transport", "minutes_outside", "energy", "weather"]
 
-COLLEGE_DAY_VALUES = {"y", "n"}
-# Note: "none" here is a real answer ("I didn't travel"), NOT a missing value.
-TRANSPORT_VALUES = {"walk", "bus", "luas", "car", "none"}
-WEATHER_VALUES = {"sunny", "cloudy", "rainy"}
-
-STEPS_WARNING_LIMIT = 50_000   # above this is suspicious, but still possible
-
-
-# ---------------------------------------------------------------------------
-# Small helper functions
-# ---------------------------------------------------------------------------
-def warn(line_no: int, message: str) -> None:
-    """Print a warning that says which CSV line has the problem."""
-    print(f"  WARNING line {line_no}: {message}")
+# The only answers allowed in each category column.
+# Note: "none" is a real answer (I didn't travel), not a missing value.
+COLLEGE_DAY_VALUES = ["y", "n"]
+TRANSPORT_VALUES = ["walk", "bus", "luas", "car", "none"]
+WEATHER_VALUES = ["sunny", "cloudy", "rainy"]
 
 
-def clean_text(value: str | None) -> str:
-    """Remove spaces around a value and make it lower case.
+# ---------------- 1. Read the CSV ----------------
 
-    A short row gives None for the missing columns, so None becomes "".
-    Example: "  Y " -> "y"
+def read_csv(path: str) -> list:
+    """Read the CSV file and return a list of rows. Each row is a dictionary."""
+    try:
+        # utf-8-sig ignores a hidden character Excel sometimes adds at the start
+        with open(path, encoding="utf-8-sig") as file:
+            reader = csv.DictReader(file)
+            return list(reader)
+    except FileNotFoundError:
+        print(f"Could not find {path}")
+        return []
+
+
+# ---------------- 2. Check each row ----------------
+
+def get_value(row: dict, column: str) -> str:
+    """Get a value from the row, without spaces and in lower case.
+
+    If the column is missing from a short row, give back "" instead of crashing.
     """
+    value = row.get(column)
     if value is None:
         return ""
     return value.strip().lower()
 
 
-def parse_int(text: str, low: int, high: int | None,
-              name: str, line_no: int) -> int | None:
-    """Turn text into a whole number between low and high.
-
-    Returns the number, or None (with a warning) if the text is blank,
-    not a whole number, or out of range. high=None means "no upper limit".
-    """
+def check_number(text: str, low: int, high: int, name: str, line_no: int):
+    """Return the text as a whole number if it is from low to high, otherwise None."""
     if text == "":
-        warn(line_no, f"{name} is missing")
+        print(f"Line {line_no}: {name} is missing - stored as empty")
         return None
-    try:
-        number = int(text)          # "abc", "3.5" and "" all raise ValueError
-    except ValueError:
-        warn(line_no, f"{name} '{text}' is not a whole number")
+    if not text.isdigit():        # isdigit is False for "", "abc", "3.5" and "-1"
+        print(f"Line {line_no}: {name} '{text}' is not a whole number - stored as empty")
         return None
-    if number < low or (high is not None and number > high):
-        limit = f"{low}-{high}" if high is not None else f">= {low}"
-        warn(line_no, f"{name} {number} is out of range ({limit})")
+    number = int(text)
+    if number < low or number > high:
+        print(f"Line {line_no}: {name} {number} is not between {low} and {high} - stored as empty")
         return None
     return number
 
 
-def parse_choice(text: str, allowed: set[str],
-                 name: str, line_no: int) -> str | None:
-    """Check that text is one of the allowed words.
-
-    Returns the word, or None (with a warning) if it is blank or not allowed.
-    """
+def check_choice(text: str, allowed: list, name: str, line_no: int):
+    """Return the text if it is one of the allowed words, otherwise None."""
     if text == "":
-        warn(line_no, f"{name} is missing")
+        print(f"Line {line_no}: {name} is missing - stored as empty")
         return None
     if text not in allowed:
-        warn(line_no, f"{name} '{text}' is not one of {sorted(allowed)}")
+        print(f"Line {line_no}: {name} '{text}' is not one of {allowed} - stored as empty")
         return None
     return text
 
 
-# ---------------------------------------------------------------------------
-# Job 1: read the CSV file
-# ---------------------------------------------------------------------------
-def read_csv(path: str) -> list[tuple[int, dict]]:
-    """Read the CSV and return a list of (line number, row dictionary).
+def validate_row(row: dict, line_no: int):
+    """Check one row and return a cleaned copy, or None if the row must be skipped.
 
-    Line numbers start at 2 because line 1 is the header.
-    Returns an empty list (with a message) if the file can't be used.
+    date and steps are needed for every question, so a row without them is skipped.
+    Any other bad value is stored as empty (NULL) and the rest of the row is kept.
     """
+    # Date: must be a real date and not in the future
+    day = get_value(row, "date")
     try:
-        # utf-8-sig removes the hidden "BOM" character Excel sometimes adds,
-        # which would otherwise make the first column name "﻿date".
-        with open(path, newline="", encoding="utf-8-sig") as file:
-            reader = csv.DictReader(file)
+        datetime.strptime(day, "%Y-%m-%d")   # fails for "2026-13-01" or "2026-02-30"
+    except ValueError:
+        print(f"Line {line_no}: date '{day}' is not a real date - row skipped")
+        return None
+    if day > date.today().isoformat():       # YYYY-MM-DD text can be compared like this
+        print(f"Line {line_no}: date {day} is in the future - row skipped")
+        return None
 
-            # Stop early if the header row doesn't have the columns we need.
-            header = [clean_text(h) for h in (reader.fieldnames or [])]
-            missing = [c for c in COLUMNS if c not in header]
-            if missing:
-                print(f"ERROR: {path} is missing columns: {missing}")
-                return []
-            reader.fieldnames = header   # use the cleaned column names
+    # Steps: must be a whole number, 0 or more
+    steps = get_value(row, "steps")
+    if steps == "":
+        print(f"Line {line_no}: steps is missing - row skipped")
+        return None
+    if not steps.isdigit():
+        print(f"Line {line_no}: steps '{steps}' is not a whole number - row skipped")
+        return None
+    steps = int(steps)
+    if steps > 50000:
+        print(f"Line {line_no}: {steps} steps is very high - kept, but check it")
 
-            return [(line_no, row) for line_no, row in enumerate(reader, start=2)]
-    except FileNotFoundError:
-        print(f"ERROR: could not find {path}")
-        return []
-
-
-# ---------------------------------------------------------------------------
-# Job 2: check and clean one row
-# ---------------------------------------------------------------------------
-def validate_row(row: dict, line_no: int) -> dict | None:
-    """Check every value in one row and return a cleaned version.
-
-    Rules:
-      - date and steps are REQUIRED. If either is missing or wrong, the
-        whole row is skipped (returns None), because without them the row
-        can't help answer any of my questions.
-      - every other column is OPTIONAL. A bad value is stored as None
-        (NULL in the database) and the rest of the row is kept.
-    """
-    # --- date (required): must be a real calendar date, not in the future
-    date_text = clean_text(row.get("date"))
+    # Time: should be HH:MM, but the row is still useful without it
+    time_recorded = get_value(row, "time_recorded")
     try:
-        day = datetime.strptime(date_text, "%Y-%m-%d").date()
-    except ValueError:      # catches bad format AND impossible dates like 2026-02-30
-        warn(line_no, f"date '{date_text}' is not a real YYYY-MM-DD date - row skipped")
-        return None
-    if day > date.today():
-        warn(line_no, f"date {day} is in the future - row skipped")
-        return None
-
-    # --- steps (required): whole number, 0 or more
-    steps = parse_int(clean_text(row.get("steps")), 0, None, "steps", line_no)
-    if steps is None:
-        warn(line_no, "row skipped because steps is required")
-        return None
-    if steps > STEPS_WARNING_LIMIT:
-        # Kept on purpose: a very long day is possible, so just flag it.
-        warn(line_no, f"steps {steps} is unusually high - kept, please check")
-
-    # --- time_recorded (optional): HH:MM in 24-hour time
-    time_text = clean_text(row.get("time_recorded"))
-    time_recorded = None
-    if time_text == "":
-        warn(line_no, "time_recorded is missing")
-    else:
-        try:
-            time_recorded = datetime.strptime(time_text, "%H:%M").strftime("%H:%M")
-        except ValueError:
-            warn(line_no, f"time_recorded '{time_text}' is not HH:MM")
-
-    # --- the remaining optional columns
-    college_day = parse_choice(clean_text(row.get("college_day")),
-                               COLLEGE_DAY_VALUES, "college_day", line_no)
-    transport = parse_choice(clean_text(row.get("transport")),
-                             TRANSPORT_VALUES, "transport", line_no)
-    minutes_outside = parse_int(clean_text(row.get("minutes_outside")),
-                                0, 1440, "minutes_outside", line_no)
-    energy = parse_int(clean_text(row.get("energy")), 1, 5, "energy", line_no)
-    weather = parse_choice(clean_text(row.get("weather")),
-                           WEATHER_VALUES, "weather", line_no)
+        datetime.strptime(time_recorded, "%H:%M")
+    except ValueError:
+        print(f"Line {line_no}: time '{time_recorded}' is not HH:MM - stored as empty")
+        time_recorded = None
 
     return {
-        "date": day.isoformat(),          # stored as text "YYYY-MM-DD"
+        "date": day,
         "time_recorded": time_recorded,
         "steps": steps,
-        "college_day": college_day,
-        "transport": transport,
-        "minutes_outside": minutes_outside,
-        "energy": energy,
-        "weather": weather,
+        "college_day": check_choice(get_value(row, "college_day"),
+                                    COLLEGE_DAY_VALUES, "college_day", line_no),
+        "transport": check_choice(get_value(row, "transport"),
+                                  TRANSPORT_VALUES, "transport", line_no),
+        "minutes_outside": check_number(get_value(row, "minutes_outside"),
+                                        0, 1440, "minutes_outside", line_no),
+        "energy": check_number(get_value(row, "energy"), 1, 5, "energy", line_no),
+        "weather": check_choice(get_value(row, "weather"),
+                                WEATHER_VALUES, "weather", line_no),
     }
 
 
-def validate_all(rows: list[tuple[int, dict]]) -> list[dict]:
-    """Validate every row and drop duplicate dates (the first one is kept)."""
+def validate_all(rows: list) -> list:
+    """Check every row. Skip bad rows and any date that appears twice."""
     clean_rows = []
-    seen_dates = set()
-    for line_no, row in rows:
-        cleaned = validate_row(row, line_no)
-        if cleaned is None:
+    seen_dates = []
+    # Line numbers start at 2 because line 1 of the file is the header
+    for line_no, row in enumerate(rows, start=2):
+        clean = validate_row(row, line_no)
+        if clean is None:
             continue
-        if cleaned["date"] in seen_dates:
-            warn(line_no, f"date {cleaned['date']} appears twice - row skipped")
+        if clean["date"] in seen_dates:
+            print(f"Line {line_no}: date {clean['date']} is already in the file - row skipped")
             continue
-        seen_dates.add(cleaned["date"])
-        clean_rows.append(cleaned)
+        seen_dates.append(clean["date"])
+        clean_rows.append(clean)
     return clean_rows
 
 
-# ---------------------------------------------------------------------------
-# Job 3: create the database table
-# ---------------------------------------------------------------------------
-def create_table(conn: sqlite3.Connection) -> None:
-    """Delete the old steps table (if any) and create a fresh, empty one.
+# ---------------- 3 and 4. Build the table and insert rows ----------------
 
-    Dates are stored as TEXT because SQLite has no date type. The
-    YYYY-MM-DD format still sorts in the right order as text.
+def create_table(conn: sqlite3.Connection) -> None:
+    """Delete the old table and make a new empty one.
+
+    SQLite has no date type, so dates are stored as TEXT (YYYY-MM-DD still sorts correctly).
     """
     conn.execute("DROP TABLE IF EXISTS steps")
     conn.execute("""
@@ -231,122 +174,85 @@ def create_table(conn: sqlite3.Connection) -> None:
     """)
 
 
-# ---------------------------------------------------------------------------
-# Job 4: insert the good rows
-# ---------------------------------------------------------------------------
-def insert_rows(conn: sqlite3.Connection, rows: list[dict]) -> None:
-    """Insert all cleaned rows into the steps table.
+def insert_rows(conn: sqlite3.Connection, rows: list) -> None:
+    """Insert every clean row into the table.
 
-    The ? placeholders let sqlite3 put the values in safely (and turn
-    Python None into SQL NULL), instead of gluing strings together.
+    The ? marks let sqlite3 put each value in safely, and turn None into NULL.
     """
-    values = [tuple(row[col] for col in COLUMNS) for row in rows]
-    conn.executemany(
-        f"INSERT INTO steps ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(COLUMNS))})",
-        values,
-    )
+    for row in rows:
+        conn.execute("INSERT INTO steps VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                     (row["date"], row["time_recorded"], row["steps"],
+                      row["college_day"], row["transport"],
+                      row["minutes_outside"], row["energy"], row["weather"]))
     conn.commit()
 
 
-# ---------------------------------------------------------------------------
-# Job 5: SQL queries that help answer my questions
-# ---------------------------------------------------------------------------
+# ---------------- 5. SQL queries ----------------
+
 QUERIES = [
-    ("Q1: Average steps - college days vs days off",
-     """SELECT college_day, COUNT(*) AS days, CAST(ROUND(AVG(steps)) AS INTEGER) AS avg_steps
-        FROM steps
-        WHERE college_day IS NOT NULL
-        GROUP BY college_day
-        ORDER BY avg_steps DESC"""),
+    ("Q1: Average steps on college days (y) and days off (n)",
+     "SELECT college_day, COUNT(*) AS days, ROUND(AVG(steps)) AS avg_steps "
+     "FROM steps GROUP BY college_day"),
 
-    ("Q2: Average steps for each energy level",
-     """SELECT energy, COUNT(*) AS days, CAST(ROUND(AVG(steps)) AS INTEGER) AS avg_steps
-        FROM steps
-        WHERE energy IS NOT NULL
-        GROUP BY energy
-        ORDER BY energy"""),
+    ("Q2: Average steps at each energy level",
+     "SELECT energy, COUNT(*) AS days, ROUND(AVG(steps)) AS avg_steps "
+     "FROM steps WHERE energy IS NOT NULL GROUP BY energy ORDER BY energy"),
 
-    ("Q3: Average steps and minutes outside for each weather type",
-     """SELECT weather, COUNT(*) AS days,
-               CAST(ROUND(AVG(steps)) AS INTEGER) AS avg_steps,
-               CAST(ROUND(AVG(minutes_outside)) AS INTEGER) AS avg_minutes_outside
-        FROM steps
-        WHERE weather IS NOT NULL
-        GROUP BY weather
-        ORDER BY avg_steps DESC"""),
+    ("Q3: Average steps and minutes outside for each weather",
+     "SELECT weather, COUNT(*) AS days, ROUND(AVG(steps)) AS avg_steps, "
+     "ROUND(AVG(minutes_outside)) AS avg_outside "
+     "FROM steps WHERE weather IS NOT NULL GROUP BY weather ORDER BY avg_steps DESC"),
 
-    ("Number of days for each transport type",
-     """SELECT transport, COUNT(*) AS days
-        FROM steps
-        WHERE transport IS NOT NULL
-        GROUP BY transport
-        ORDER BY days DESC"""),
+    ("Days for each type of transport",
+     "SELECT transport, COUNT(*) AS days FROM steps "
+     "GROUP BY transport ORDER BY days DESC"),
 
     ("Top 5 step days",
-     """SELECT date, steps, college_day, transport, weather
-        FROM steps
-        ORDER BY steps DESC
-        LIMIT 5"""),
+     "SELECT date, steps, college_day, weather FROM steps "
+     "ORDER BY steps DESC LIMIT 5"),
 
-    ("Days with energy 4 or higher",
-     """SELECT date, steps, energy, college_day
-        FROM steps
-        WHERE energy >= 4
-        ORDER BY date"""),
+    ("Days with energy 4 or more",
+     "SELECT date, steps, energy FROM steps WHERE energy >= 4 ORDER BY date"),
 ]
 
 
-def print_table(cursor: sqlite3.Cursor) -> None:
-    """Print the result of a query as a simple lined-up table."""
-    headers = [col[0] for col in cursor.description]
-    # Show empty (NULL) values as "-" instead of "None".
-    rows = [["-" if v is None else v for v in r] for r in cursor.fetchall()]
-    if not rows:
-        print("  (no matching rows)")
-        return
-    # Make each column as wide as its longest value (or its header).
-    widths = [max(len(str(h)), *(len(str(r[i])) for r in rows))
-              for i, h in enumerate(headers)]
-    print("  " + "  ".join(str(h).ljust(w) for h, w in zip(headers, widths)))
-    print("  " + "  ".join("-" * w for w in widths))
-    for r in rows:
-        print("  " + "  ".join(str(v).ljust(w) for v, w in zip(r, widths)))
+def run_query(conn: sqlite3.Connection, title: str, sql: str) -> None:
+    """Run one query and print the results as a simple table."""
+    print(f"\n{title}")
+    cursor = conn.execute(sql)
+    # cursor.description holds the column names of the result
+    headers = [column[0] for column in cursor.description]
+    print("".join(name.ljust(14) for name in headers))
+    for row in cursor.fetchall():
+        print("".join(str(value).ljust(14) for value in row))
 
 
-def run_queries(conn: sqlite3.Connection) -> None:
-    """Run every query in QUERIES and print its results."""
-    for title, sql in QUERIES:
-        print(f"\n{title}")
-        print_table(conn.execute(sql))
+# ---------------- Run everything ----------------
 
-
-# ---------------------------------------------------------------------------
-# Put it all together
-# ---------------------------------------------------------------------------
 def main() -> None:
-    """Read, check, store and query the step data."""
-    csv_path = sys.argv[1] if len(sys.argv) > 1 else CSV_PATH
+    """Read, check, store and query the data."""
+    # Use the file typed after "python load.py", or data/steps.csv if there isn't one
+    path = CSV_PATH
+    if len(sys.argv) > 1:
+        path = sys.argv[1]
 
-    print(f"Reading {csv_path} ...")
-    rows = read_csv(csv_path)
+    rows = read_csv(path)
     clean_rows = validate_all(rows)
-    skipped = len(rows) - len(clean_rows)
-    print(f"\n{len(clean_rows)} rows loaded, {skipped} skipped.")
+    print(f"\n{len(clean_rows)} rows loaded, {len(rows) - len(clean_rows)} skipped")
 
-    # Stop here if nothing was usable, so a typo in the file name
-    # doesn't wipe the existing database.
-    if not clean_rows:
+    # Don't wipe the database if nothing could be loaded (e.g. a typo in the file name)
+    if len(clean_rows) == 0:
         print("No valid rows - database not changed.")
         return
 
     conn = sqlite3.connect(DB_PATH)
-    try:
-        create_table(conn)
-        insert_rows(conn, clean_rows)
-        run_queries(conn)
-    finally:
-        conn.close()     # always close the database, even if something fails
+    create_table(conn)
+    insert_rows(conn, clean_rows)
+    for title, sql in QUERIES:
+        run_query(conn, title, sql)
+    conn.close()
 
 
+# This only runs when you type "python load.py", not when main.py imports this file
 if __name__ == "__main__":
     main()
