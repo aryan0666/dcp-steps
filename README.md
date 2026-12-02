@@ -191,8 +191,8 @@ Sunny days had the **fewest steps but the most time outside**. Rainy days had th
 |-----------|-----------|
 | data/steps.csv | My own data, recorded by hand every day |
 | data/test_bad.csv | Made-up broken rows for testing `load.py` (not real data). 
-| load.py | Written with help from Claude ([claude.ai](https://claude.ai)). I chose the checks and rules, tested it with my own broken data (`test_bad.csv`) and fixed problems. |
-| analysis.py | Written with help from Claude ([claude.ai](https://claude.ai)). I chose the questions, the analysis and the charts, ran it on my data and wrote up the findings myself. |
+| load.py | Written with help from Claude |
+| analysis.py | Written with help from Claude |
 | main.py | tested on my data |
 | charts/*.png | Made by `analysis.py` from my data |
 | requirements.txt | Lists the libraries (pandas, matplotlib) |
