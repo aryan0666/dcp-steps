@@ -39,7 +39,13 @@ Data collection started on 30 October 2026. By 1 December I had **21 days** of d
 
 # Data collection photos
 
+![TU Dublin Blanchardstown campus](charts/IMG_20260921_170232435.jpg)
 
+*TU Dublin Blanchardstown, where my college-day steps come from. (Photo taken 21 Sept 2026, before data collection began.)*
+
+![Walking on campus](charts/IMG_20260921_170229323.jpg)
+
+*Walking on campus. (Photo taken 21 Sept 2026, before data collection began.)*
 
 # Diary
 
