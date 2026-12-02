@@ -104,6 +104,7 @@ data/steps.csv  -->  load.py  -->  steps.db  -->  analysis.py  -->  answers + ch
 - Every input is checked in a loop with `try/except`, so typing letters or a wrong number just asks again.
 - **Add today's row** asks for each value, checks the row with the same `validate_row` function as `load.py`, asks before saving, then adds it to the CSV and rebuilds the database.
 
+![The menu running in my codespace](charts/menu.png)
 
 # Findings
 
