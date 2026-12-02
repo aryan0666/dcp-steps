@@ -46,14 +46,14 @@ Data collection started on 30 October 2026. By 1 December I had **21 days** of d
 | Date | What happened |
 |---|---|
 | 30 Oct | Started collecting. Created the repo and `data/steps.csv` with the first row. |
-| 31 Oct | No row recorded. **[TO DO: why]** |
-| 3 Nov | No row recorded. **[TO DO: why]** |
-| 9 Nov | Added the rows for 6, 7 and 8 Nov in one commit. **[TO DO: explain, e.g. where you noted them before committing]** |
+| 31 Oct | No row recorded. I forgot to commit. |
+| 3 Nov | No row recorded. I forgot to commit. |
+| 9 Nov | Added the rows for 6, 7 and 8 Nov in one commit. I had the data written down but forgot to commit each day, so I committed them together. |
 | 11 Nov | Fixed a row that had been saved with the wrong date: it was changed from 10 Nov to 9 Nov, and its time from 02:54 to 23:30. |
 | 11 Nov | Changed the weather for 5 Nov from "rainy/cloudy" to `cloudy`. From then on, mixed days are recorded as `cloudy` so the weather column only has the three allowed values. |
 | 12 Nov | Added `load.py` to check the data and load it into SQLite, and `test_bad.csv` to test it with broken rows. |
-| 17, 20, 22, 23 Nov | No row recorded. **[TO DO: why]** |
-| 25-30 Nov | No rows recorded. **[TO DO: why]** |
+| 17, 20, 22, 23 Nov | No row recorded. I forgot to commit. |
+| 25-30 Nov | No rows recorded. I forgot to commit. |
 | 30 Nov | Simplified `load.py`. |
 | 1 Dec | Recorded 1 Dec. Added `analysis.py`, `main.py` and the charts. |
 
