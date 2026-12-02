@@ -176,7 +176,7 @@ Sunny days had the **fewest steps but the most time outside**. Rainy days had th
 
 **Was it useful?** Yes. Recording my own data meant I knew exactly where every number came from, and it answered my first question clearly: I walk a lot more on college days. It also showed me things I didn't expect, like having less energy on days I walked more.
 
-**What was hard:** Remembering to record and commit every night. I usually read my steps late, often close to or after midnight, and some nights I forgot to commit to GitHub, which is why there are gaps, including the whole week of 25-30 Nov. Keeping the measurements consistent was also hard: my reading time varied from 18:29 to 02:57, minutes outside was an estimate, and I had to decide how to record days that were both rainy and cloudy.
+**What was hard:** Remembering to record and commit every night. I usually read my steps late, often close to or after midnight, and some nights I forgot to record my steps, which is why there are gaps, including the whole week of 25-30 Nov. Keeping the measurements consistent was also hard: my reading time varied from 18:29 to 02:57, minutes outside was an estimate, and I had to decide how to record days that were both rainy and cloudy.
 
 **What I would do differently:** Set a phone reminder at the same time every night, such as 22:00, and commit straight after recording, so I wouldn't miss days or read my steps at different times. I would also decide on rules like the mixed-weather rule before starting, and collect for longer so I'd have more college days and sunny days to compare.
 
