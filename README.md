@@ -205,7 +205,5 @@ I'm most proud that I collected my own data by hand for a month and built a work
 
 # What I learned
 
-# What I learned
-
 I learned how to load data from a CSV into a database, how to use pandas to work out averages, and how to make charts. I also learned that recording data every day is hard.
 
