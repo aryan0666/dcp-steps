@@ -43,6 +43,8 @@ Data collection started on 30 October 2026. By 1 December I had **21 days** of d
 
 ![Walking on campus](charts/IMG_20260921_170229323.jpg)
 
+![My step log in Notepad](charts/IMG_20261201_203921374.jpg)
+
 # Diary
 
 | Date | What happened |
